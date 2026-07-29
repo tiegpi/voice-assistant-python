@@ -9,6 +9,7 @@ from .asr import SherpaAsr
 from .audio_io import AudioRecorder
 from .llm_runner import LlmRunner
 from .streaming_tts import StreamingTtsPlayer
+from .tts import SherpaTts
 from .wake import SherpaKeywordWake, SttKeywordWake
 
 
@@ -28,8 +29,19 @@ class VoiceAssistant:
         self.temp_dir = Path(config["paths"]["temp_dir"])
         self.temp_dir.mkdir(parents=True, exist_ok=True)
 
+        # ── 预初始化各 AI 模型，减少首次调用时的加载延迟 ────────────────
+        self._log("正在加载 ASR 模型...")
+        self.asr = SherpaAsr(self.config)
+        self._log("正在加载 KWS 模型...")
+        self.kws = SherpaKeywordWake(self.config)
+        self._log("正在加载 TTS 模型...")
+        self.tts = SherpaTts(self.config)
+        self._log("正在初始化 LLM runner...")
+        self.llm = LlmRunner(self.config)
+        self._log("所有模型加载完成，等待唤醒词...")
+
     def transcribe_wav(self, wav_path: str | Path) -> str:
-        return SherpaAsr(self.config).transcribe_wav(wav_path)
+        return self.asr.transcribe_wav(wav_path)
 
     def record_command(self, seconds: int | None = None) -> Path:
         seconds = seconds or int(self.config["audio"]["command_seconds"])
@@ -40,17 +52,16 @@ class VoiceAssistant:
     def wait_for_wake(self, mode: str = "kws", timeout: int | None = None) -> str:
         if mode == "stt":
             return SttKeywordWake(self.config, self.temp_dir).wait(timeout=timeout)
-        return SherpaKeywordWake(self.config).wait(timeout=timeout)
+        return self.kws.wait(timeout=timeout)
 
     def detect_wake_wav(self, wav_path: str | Path) -> str:
-        return SherpaKeywordWake(self.config).detect_wav(wav_path)
+        return self.kws.detect_wav(wav_path)
 
     def ask_llm(self, text: str, on_sentence=None) -> str:
         self._log("正在调用 LLM，请等待模型回答...")
-        runner = LlmRunner(self.config)
         if on_sentence is not None:
-            return runner.ask_stream(text, on_sentence=on_sentence)
-        return runner.ask(text)
+            return self.llm.ask_stream(text, on_sentence=on_sentence)
+        return self.llm.ask(text)
 
     def run_once_from_text(
         self,
@@ -61,7 +72,7 @@ class VoiceAssistant:
     ) -> str:
         if speak and play:
             self._log("将使用流式 TTS：LLM 每生成一句就直接写入喇叭 PCM 播放。")
-            player = StreamingTtsPlayer(self.config)
+            player = StreamingTtsPlayer(self.config, sherpa_tts=self.tts)
             try:
                 ack_text = str(self.config["models"]["tts"].get("ack_text", "")).strip()
                 if ack_text:

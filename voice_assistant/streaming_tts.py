@@ -12,9 +12,10 @@ from .tts import SherpaTts
 
 
 class StreamingTtsPlayer:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, sherpa_tts: SherpaTts | None = None):
         self.config = config
         self.max_chars = int(config["models"]["tts"].get("stream_max_speak_chars", 220))
+        self._pre_loaded_tts = sherpa_tts
         self._queue: queue.Queue[Optional[str]] = queue.Queue()
         self._pcm_queue: queue.Queue[Optional[tuple[int, int, bytes]]] = queue.Queue(
             maxsize=int(config["models"]["tts"].get("stream_buffer_queue_size", 4))
@@ -51,7 +52,7 @@ class StreamingTtsPlayer:
     # ── 线程1: TTS 合成（text → PCM）───────────────────────────────────────
 
     def _synth_loop(self) -> None:
-        tts: SherpaTts | None = None
+        tts: SherpaTts | None = self._pre_loaded_tts
         t_program = time.monotonic()
         try:
             while True:

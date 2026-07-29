@@ -206,7 +206,54 @@ self._pcm_queue = queue.Queue(
 
 ---
 
-## 6. 配置项汇总
+## 6. 模块预热（Eager Init）
+
+为减少首次调用的加载延迟，所有 AI 模型在 `VoiceAssistant.__init__()` 时一次性加载：
+
+```python
+# orchestrator.py
+def __init__(self, config: dict):
+    ...
+    self._log("正在加载 ASR 模型...")
+    self.asr = SherpaAsr(self.config)          # sherpa-onnx OnlineRecognizer
+    self._log("正在加载 KWS 模型...")
+    self.kws = SherpaKeywordWake(self.config)   # sherpa-onnx KeywordSpotter
+    self._log("正在加载 TTS 模型...")
+    self.tts = SherpaTts(self.config)           # sherpa-onnx OfflineTts
+    self._log("正在初始化 LLM runner...")
+    self.llm = LlmRunner(self.config)           # 配置容器（实际子进程在首次 ask 时启动）
+    self._log("所有模型加载完成，等待唤醒词...")
+```
+
+### 预热前 vs 预热后
+
+| 模块 | 预热前 | 预热后 |
+|------|--------|--------|
+| **ASR** | 每次 `transcribe_wav()` 重新创建 `SherpaAsr`，重复加载模型 | 构造时加载一次，永久复用 |
+| **KWS** | 每次 `wait_for_wake()` / `detect_wake_wav()` 重新创建 `SherpaKeywordWake` | 构造时加载一次，永久复用 |
+| **TTS** | `StreamingTtsPlayer._synth_loop()` 首次合成时才懒加载 `SherpaTts` | 构造时加载，通过 `sherpa_tts=` 参数传入播放器线程 |
+| **LLM** | 每次 `ask_llm()` 重新创建 `LlmRunner`（cloud 模式下轻量，local 模式子进程在 spawn 时启动） | 构造时创建一次，复用配置 |
+
+### StreamingTtsPlayer 的预创建 TTS 支持
+
+```python
+class StreamingTtsPlayer:
+    def __init__(self, config: dict, sherpa_tts: SherpaTts | None = None):
+        ...
+        self._pre_loaded_tts = sherpa_tts
+
+    def _synth_loop(self) -> None:
+        tts = self._pre_loaded_tts      # 使用外部传入的实例
+        ...
+        if tts is None:
+            tts = SherpaTts(self.config)  # 降级：无外部传入时仍然懒加载
+```
+
+`StreamingTtsPlayer` 仍然保留懒加载兜底：若不传入 `sherpa_tts=`，合成线程首次使用时自动创建，保证向后兼容。
+
+### 为什么不预热 AudioRecorder？
+
+`AudioRecorder` 不含模型加载（只存 mic_device、sample_rate 等配置），创建开销极低，且每次录音时需要重新配置设备，故保持按需创建。
 
 所有相关配置集中在 [`config/default.yaml`](../config/default.yaml)：
 
