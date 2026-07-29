@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=int, default=None)
     p.add_argument("--no-speak", action="store_true")
     p.add_argument("--no-play", action="store_true")
+    p.add_argument("--vad", action="store_true", default=None, help="启用 VAD 动态检测语音结束（替代固定时长录制）")
 
     p = sub.add_parser("listen", help="等待唤醒词，然后执行一轮指令")
     p.add_argument("--wake-mode", choices=("kws", "stt"), default="kws")
@@ -47,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=int, default=None)
     p.add_argument("--no-speak", action="store_true")
     p.add_argument("--no-play", action="store_true")
+    p.add_argument("--vad", action="store_true", default=None, help="启用 VAD 动态检测语音结束（替代固定时长录制）")
 
     p = sub.add_parser("listen-forever", help="常驻模式：持续等待唤醒词并执行指令")
     p.add_argument("--wake-mode", choices=("kws", "stt"), default="kws")
@@ -54,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=int, default=None)
     p.add_argument("--no-speak", action="store_true")
     p.add_argument("--no-play", action="store_true")
+    p.add_argument("--vad", action="store_true", default=None, help="启用 VAD 动态检测语音结束（替代固定时长录制）")
 
     sub.add_parser("cleanup", help="清理临时文件")
     return parser
@@ -104,6 +107,7 @@ def _run_command(args: argparse.Namespace, assistant: VoiceAssistant) -> None:
             seconds=args.seconds,
             speak=not args.no_speak,
             play=not args.no_play,
+            use_vad=args.vad,
         )
         print(answer)
     elif args.cmd == "listen":
@@ -113,6 +117,7 @@ def _run_command(args: argparse.Namespace, assistant: VoiceAssistant) -> None:
             seconds=args.seconds,
             speak=not args.no_speak,
             play=not args.no_play,
+            use_vad=args.vad,
         )
         print(answer)
     elif args.cmd == "listen-forever":
@@ -122,6 +127,7 @@ def _run_command(args: argparse.Namespace, assistant: VoiceAssistant) -> None:
             seconds=args.seconds,
             speak=not args.no_speak,
             play=not args.no_play,
+            use_vad=args.vad,
         )
     elif args.cmd == "cleanup":
         assistant.cleanup_temp()

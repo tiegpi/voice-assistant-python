@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import datetime
 import subprocess
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +25,9 @@ class SherpaKeywordWake:
         self.input_channel = str(audio.get("input_channel", "mix"))
         self.input_gain = float(audio.get("wake_input_gain", audio.get("input_gain", 1.0)))
         self.suppress_stderr_warnings = bool(kws.get("suppress_stderr_warnings", True))
+        # 调试录音：每次 wait() 将麦克风原始音频保存为 WAV，用于排查唤醒问题
+        self.kws_debug = bool(kws.get("debug", False))
+        self.temp_dir = Path(config["paths"]["temp_dir"])
         if self.suppress_stderr_warnings:
             with silence_stderr():
                 self.spotter = self._create_spotter(kws)
@@ -60,6 +65,8 @@ class SherpaKeywordWake:
         ]
         start = time.monotonic()
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        raw_chunks: list[bytes] = []  # 调试录音用
+        detected_keyword = ""
         try:
             assert proc.stdout is not None
             chunk_bytes = int(self.sample_rate * 0.1) * self.channels * 2
@@ -72,15 +79,24 @@ class SherpaKeywordWake:
                             err = proc.stderr.read().decode("utf-8", errors="ignore").strip()
                         raise RuntimeError(f"arecord exited while waiting for wake keyword: {err}")
                     continue
+                if self.kws_debug:
+                    raw_chunks.append(data)
                 samples = pcm16_bytes_to_mono(data, self.channels, self.input_channel, self.input_gain)
                 stream.accept_waveform(self.sample_rate, samples)
                 while self.spotter.is_ready(stream):
                     keyword = self._decode_and_get_result(stream)
                     if keyword:
-                        return keyword
-            raise TimeoutError("Wake keyword wait timed out")
+                        detected_keyword = keyword
+                        break
+                if detected_keyword:
+                    break
+            if not detected_keyword:
+                raise TimeoutError("Wake keyword wait timed out")
+            return detected_keyword
         finally:
             proc.terminate()
+            if self.kws_debug and raw_chunks:
+                self._save_debug_wav(raw_chunks, detected=bool(detected_keyword))
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -110,6 +126,30 @@ class SherpaKeywordWake:
                 return self.spotter.get_result(stream)
         self.spotter.decode_stream(stream)
         return self.spotter.get_result(stream)
+
+    @staticmethod
+    def _log(msg: str) -> None:
+        print(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+
+    def _save_debug_wav(self, raw_chunks: list[bytes], *, detected: bool) -> None:
+        """将 KWS 监听的原始 PCM 保存为 WAV 文件，用于调试唤醒问题。"""
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        label = "detected" if detected else "timeout"
+        path = self.temp_dir / f"kws_debug_{label}_{ts}.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        pcm = b"".join(raw_chunks)
+        duration = len(pcm) / (self.sample_rate * self.channels * 2)
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(self.channels)
+            wf.setsampwidth(2)
+            wf.setframerate(self.sample_rate)
+            wf.writeframes(pcm)
+
+        self._log(
+            f"KWS debug: saved {path.name} "
+            f"({duration:.1f}s, {label})"
+        )
 
 
 class SttKeywordWake:

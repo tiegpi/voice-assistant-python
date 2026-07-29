@@ -14,10 +14,17 @@ audio:
   input_channel: left
   mixer_card: 4
   capture_channel_gain: 8
-  wake_input_gain: 8.0
+  wake_input_gain: 5.0
   asr_input_gain: 5.0
   command_seconds: 6
   wake_chunk_seconds: 2
+  # VAD (Voice Activity Detection) 配置 — 替代固定时长录制
+  vad_enabled: true
+  vad_silence_timeout_ms: 2000
+  vad_min_record_ms: 1000
+  vad_max_record_ms: 15000
+  vad_energy_threshold: 0.02
+  vad_frame_duration_ms: 30
 
 models:
   asr:
@@ -40,6 +47,7 @@ models:
     noise_scale: 1.0
     length_scale: 1.0
     ack_text: 好的，我先思考一下。
+    wake_ack_text: 我在呢，有什么需要我帮助？
     stream_max_speak_chars: 220
     # PCM 缓冲队列上限（条目数）。synth 合成超出此数量时自动阻塞，
     # 等待播放线程消费后再继续，避免 CPU 空转。
@@ -52,8 +60,9 @@ models:
     joiner: models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx
     keywords_file: config/wake_keywords.txt
     num_threads: 2
-    keywords_score: 4.0
-    keywords_threshold: 0.07
+    keywords_score: 5.0
+    keywords_threshold: 0.10
+    debug: false
     suppress_stderr_warnings: true
 
 llm:
