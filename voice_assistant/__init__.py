@@ -1,1 +1,1 @@
-"""Local Chinese voice-photo assistant components."""
+"""本地中文语音问答助手：唤醒词 → 录音 → ASR → LLM → 流式 TTS 播报，纯语音交互。"""

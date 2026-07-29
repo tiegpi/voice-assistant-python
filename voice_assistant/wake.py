@@ -45,10 +45,10 @@ class SherpaKeywordWake:
 
     def wait(self, timeout: int | None = None) -> str:
         stream = self.spotter.create_stream()
-        cmd = [
-            "arecord",
-            "-D",
-            self.device,
+        cmd = ["arecord"]
+        if self.device and str(self.device).lower() != "none":
+            cmd += ["-D", self.device]
+        cmd += [
             "-f",
             "S16_LE",
             "-r",
@@ -118,7 +118,7 @@ class SttKeywordWake:
     def __init__(self, config: dict, temp_dir: Path):
         self.config = config
         self.temp_dir = temp_dir
-        self.wake_words = ("鲁班猫", "拍照助手")
+        self.wake_words = ("鲁班猫",)
         self.chunk_seconds = int(config["audio"].get("wake_chunk_seconds", 2))
         self.recorder = AudioRecorder(config)
         self.asr = SherpaAsr(config)

@@ -58,4 +58,5 @@ class SherpaTts:
                 audio = self.tts.generate(text, sid=self.sid, speed=self.speed)
         else:
             audio = self.tts.generate(text, sid=self.sid, speed=self.speed)
-        return int(audio.sample_rate), audio.samples
+        samples = np.asarray(audio.samples, dtype=np.float32)
+        return int(audio.sample_rate), samples

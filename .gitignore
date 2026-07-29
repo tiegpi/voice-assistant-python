@@ -9,27 +9,20 @@ __pycache__/
 .agents/
 .codex/
 
-# Temporary audio/camera/runtime outputs
+# Temporary audio/runtime outputs
 /tmp/
 *.wav
 *.pcm
 *.raw
-*.nv12
-*.yuv
-*.mp4
 *.log
-
-# Local captured photos are stored outside this repository by default.
-# Keep demo.jpg tracked as the placeholder image.
 
 # Large local model assets excluded from the public repository
 /models/
 /*.rknn
 /*.rkllm
 
-# RKNN/RKLLM runtime and demo binaries excluded from the public repository
+# RKLLM runtime and demo binaries excluded from the public repository
 /demo
-/imgenc
 /*.so
 
 # Misc local/editor files

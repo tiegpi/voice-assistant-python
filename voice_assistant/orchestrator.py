@@ -1,24 +1,32 @@
 from __future__ import annotations
 
+import datetime
 import shutil
 import sys
 from pathlib import Path
 
 from .asr import SherpaAsr
 from .audio_io import AudioRecorder
-from .camera import CameraAdapter
-from .intent import IntentRouter
-from .qwen_runner import QwenRunner
+from .llm_runner import LlmRunner
 from .streaming_tts import StreamingTtsPlayer
 from .wake import SherpaKeywordWake, SttKeywordWake
 
 
 class VoiceAssistant:
+    """纯语音问答助手：唤醒 → 录音 → ASR → LLM → 流式 TTS → 播放，不含摄像头或视觉功能。"""
+
+    @staticmethod
+    def _log(msg: str) -> None:
+        print(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+
+    @staticmethod
+    def _log_err(msg: str) -> None:
+        print(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", file=sys.stderr, flush=True)
+
     def __init__(self, config: dict):
         self.config = config
         self.temp_dir = Path(config["paths"]["temp_dir"])
         self.temp_dir.mkdir(parents=True, exist_ok=True)
-        self.intent = IntentRouter.from_config(config)
 
     def transcribe_wav(self, wav_path: str | Path) -> str:
         return SherpaAsr(self.config).transcribe_wav(wav_path)
@@ -37,74 +45,44 @@ class VoiceAssistant:
     def detect_wake_wav(self, wav_path: str | Path) -> str:
         return SherpaKeywordWake(self.config).detect_wav(wav_path)
 
-    def capture_photo(self) -> Path:
-        return CameraAdapter(self.config).capture()
-
-    def ask_qwen(
-        self,
-        text: str,
-        image_path: str | Path | None = None,
-        force_photo: bool = False,
-        on_sentence=None,
-    ) -> str:
-        intent = self.intent.analyze(text)
-        uses_photo = force_photo or intent.need_photo
-        if uses_photo:
-            print("检测到拍照意图，正在拍照...", flush=True)
-            image = self.capture_photo()
-            print(f"照片已保存：{image}", flush=True)
-        else:
-            image = Path(image_path or self.config["paths"]["placeholder_image"])
-        qwen_text = self._prepare_qwen_text(intent.qwen_text, uses_photo)
-        print("正在调用 Qwen demo，请等待模型回答...", flush=True)
-        runner = QwenRunner(self.config)
+    def ask_llm(self, text: str, on_sentence=None) -> str:
+        self._log("正在调用 LLM，请等待模型回答...")
+        runner = LlmRunner(self.config)
         if on_sentence is not None:
-            return runner.ask_stream(image, qwen_text, on_sentence=on_sentence)
-        return runner.ask(image, qwen_text)
-
-    def _prepare_qwen_text(self, qwen_text: str, uses_photo: bool) -> str:
-        marker = str(self.config["qwen"].get("demo_image_marker", "<image>"))
-        image_prefix = str(self.config["intent"]["image_prefix"])
-        should_attach_image = uses_photo or qwen_text.startswith(image_prefix)
-        if should_attach_image and marker not in qwen_text:
-            return f"{marker}{qwen_text}"
-        return qwen_text
+            return runner.ask_stream(text, on_sentence=on_sentence)
+        return runner.ask(text)
 
     def run_once_from_text(
         self,
         text: str,
         *,
-        image_path: str | Path | None = None,
-        force_photo: bool = False,
         speak: bool = True,
         play: bool = True,
     ) -> str:
         if speak and play:
-            print("将使用流式 TTS：Qwen 每生成一句就直接写入喇叭 PCM 播放。", flush=True)
+            self._log("将使用流式 TTS：LLM 每生成一句就直接写入喇叭 PCM 播放。")
             player = StreamingTtsPlayer(self.config)
             try:
                 ack_text = str(self.config["models"]["tts"].get("ack_text", "")).strip()
                 if ack_text:
                     player.enqueue(ack_text)
-                return self.ask_qwen(
-                    text,
-                    image_path=image_path,
-                    force_photo=force_photo,
-                    on_sentence=player.enqueue,
-                )
+                return self.ask_llm(text, on_sentence=player.enqueue)
             finally:
                 player.close()
-        return self.ask_qwen(text, image_path=image_path, force_photo=force_photo)
+        return self.ask_llm(text)
 
-    def run_once_from_microphone(self, seconds: int | None = None, *, speak: bool = True, play: bool = True) -> str:
+    def run_once_from_microphone(
+        self, seconds: int | None = None, *, speak: bool = True, play: bool = True
+    ) -> str:
         command_wav = self.record_command(seconds)
         try:
             text = self.transcribe_wav(command_wav)
         finally:
             command_wav.unlink(missing_ok=True)
+            print('after transcribe')
         if not text:
             raise RuntimeError("STT produced empty text")
-        print(f"识别文本：{text}", flush=True)
+        self._log(f"识别文本：{text}")
         return self.run_once_from_text(text, speak=speak, play=play)
 
     def listen_once(
@@ -117,7 +95,7 @@ class VoiceAssistant:
         play: bool = True,
     ) -> str:
         keyword = self.wait_for_wake(mode=wake_mode, timeout=wake_timeout)
-        print(f"wake={keyword}", flush=True)
+        self._log(f"wake={keyword}")
         return self.run_once_from_microphone(seconds=seconds, speak=speak, play=play)
 
     def listen_forever(
@@ -133,7 +111,7 @@ class VoiceAssistant:
         while True:
             round_idx += 1
             try:
-                print(f"等待唤醒词，第 {round_idx} 轮。", flush=True)
+                self._log(f"等待唤醒词，第 {round_idx} 轮。")
                 answer = self.listen_once(
                     wake_mode=wake_mode,
                     wake_timeout=wake_timeout,
@@ -141,12 +119,12 @@ class VoiceAssistant:
                     speak=speak,
                     play=play,
                 )
-                print(answer, flush=True)
-                print("本轮结束，继续等待唤醒词。", flush=True)
+                self._log(f"LLM 回答：{answer}")
+                self._log("本轮结束，继续等待唤醒词。")
             except KeyboardInterrupt:
                 raise
             except Exception as exc:
-                print(f"本轮失败，继续等待唤醒词：{exc}", file=sys.stderr, flush=True)
+                self._log_err(f"本轮失败，继续等待唤醒词：{exc}")
                 self.cleanup_temp()
 
     def cleanup_temp(self) -> None:

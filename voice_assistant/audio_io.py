@@ -19,10 +19,10 @@ class AudioRecorder:
     def record_wav(self, out_path: str | Path, seconds: int) -> Path:
         out = Path(out_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            "arecord",
-            "-D",
-            self.device,
+        cmd = ["arecord"]
+        if self.device and str(self.device).lower() != "none":
+            cmd += ["-D", self.device]
+        cmd += [
             "-f",
             "S16_LE",
             "-r",
@@ -101,11 +101,10 @@ class PcmSpeakerStream:
             raise subprocess.CalledProcessError(proc.returncode, proc.args)
 
     def _start(self) -> None:
-        cmd = [
-            "aplay",
-            "-q",
-            "-D",
-            self.device,
+        cmd = ["aplay", "-q"]
+        if self.device and str(self.device).lower() != "none":
+            cmd += ["-D", self.device]
+        cmd += [
             "-t",
             "raw",
             "-f",

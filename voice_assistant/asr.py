@@ -24,20 +24,23 @@ class SherpaAsr:
         sample_rate, samples = read_wav_channel(wav_path, self.input_channel, self.input_gain)
         stream = self.recognizer.create_stream()
         stream.accept_waveform(sample_rate, samples)
+        stream.input_finished()
         if self.suppress_stderr_warnings:
             with silence_stderr():
-                self.recognizer.decode_stream(stream)
-                return stream.result.text.strip()
-        self.recognizer.decode_stream(stream)
-        return stream.result.text.strip()
+                while self.recognizer.is_ready(stream):
+                    self.recognizer.decode_stream(stream)
+                return self.recognizer.get_result(stream).strip()
+        while self.recognizer.is_ready(stream):
+            self.recognizer.decode_stream(stream)
+        return self.recognizer.get_result(stream).strip()
 
     @staticmethod
     def _create_recognizer(model: dict):
-        return sherpa_onnx.OfflineRecognizer.from_transducer(
+        return sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=model["tokens"],
             encoder=model["encoder"],
             decoder=model["decoder"],
             joiner=model["joiner"],
-            tokens=model["tokens"],
             num_threads=int(model.get("num_threads", 2)),
             provider="cpu",
         )
