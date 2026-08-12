@@ -21,10 +21,6 @@ __pycache__/
 /*.rknn
 /*.rkllm
 
-# RKLLM runtime and demo binaries excluded from the public repository
-/demo
-/*.so
-
 # Misc local/editor files
 .DS_Store
 *.swp

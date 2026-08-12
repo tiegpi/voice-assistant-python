@@ -1,7 +1,7 @@
 paths:
-  project_dir: /home/gtie/rknn_sbx/Qwen-Chat-Assistant
-  temp_dir: /tmp/qwen_voice_assistant
-  rkllm_dir: /home/gtie/rknn_sbx/Qwen-Chat-Assistant
+  project_dir: /home/gtie/rknn_sbx/Voice-Assistant-Python
+  temp_dir: /tmp/voice_assistant
+  rkllm_dir: /home/gtie/rknn_sbx/Voice-Assistant-Python
 
 audio:
   mic_device: none
